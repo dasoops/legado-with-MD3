@@ -140,7 +140,8 @@ internal fun ReadMenuSlider(
                                 val fraction = (x / trackWidth).coerceIn(0f, 1f)
                                 val normalized = if (isLtr) fraction else 1f - fraction
                                 return valueRange.start +
-                                    (valueRange.endInclusive - valueRange.start) * normalized
+                                    (valueRange.endInclusive - valueRange.start) *
+                                    normalized
                             }
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
