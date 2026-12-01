@@ -794,20 +794,6 @@ object BookHelp {
         return !File(path).exists()
     }
 
-    /**
-     * 格式化书名
-     */
-    fun formatBookName(name: String): String = name
-        .replace(AppPattern.nameRegex, "")
-        .trim { it <= ' ' }
-
-    /**
-     * 格式化作者
-     */
-    fun formatBookAuthor(author: String): String = author
-        .replace(AppPattern.authorRegex, "")
-        .trim { it <= ' ' }
-
     private val jaccardSimilarity by lazy {
         JaccardSimilarity()
     }

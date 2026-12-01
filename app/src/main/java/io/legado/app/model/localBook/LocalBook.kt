@@ -31,6 +31,7 @@ import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isMobi
 import io.legado.app.help.book.isPdf
 import io.legado.app.help.book.isUmd
+import io.legado.app.help.book.localBookName
 import io.legado.app.help.book.removeLocalUriCache
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.book.upKind
@@ -64,14 +65,6 @@ import splitties.init.appCtx
 object LocalBook {
     private val otherSettingsGateway get() = GlobalContext.get().get<OtherSettingsGateway>()
     private val readSettingsGateway get() = GlobalContext.get().get<ReadSettingsGateway>()
-
-    private val nameAuthorPatterns =
-        arrayOf(
-            Regex("(.*?)《([^《》]+)》.*?作者：(.*)"),
-            Regex("(.*?)《([^《》]+)》(.*)"),
-            Regex("(^)(.+) 作者：(.+)$"),
-            Regex("(^)(.+) by (.+)$"),
-        )
 
     @Throws(FileNotFoundException::class, SecurityException::class)
     fun getBookInputStream(book: Book): InputStream {
@@ -245,13 +238,14 @@ object LocalBook {
             }
         var book = appDb.bookDao.getBook(bookUrl)
         if (book == null) {
-            val nameAuthor = analyzeNameAuthor(fileName)
             book =
                 Book(
                     type = BookType.text or BookType.local,
                     bookUrl = bookUrl,
-                    name = nameAuthor.first,
-                    author = nameAuthor.second,
+                    // 完整文件名作书名, 保证同名不同版本文件可区分
+                    name = localBookName(fileName),
+                    // 本地文本没有可靠作者信息, 不猜测; 含元数据的格式由 upBookInfo 补充
+                    author = "",
                     originName = fileName,
                     latestChapterTime = updateTime,
                     order = appDb.bookDao.minOrder - 1,
@@ -379,29 +373,6 @@ object LocalBook {
         if (errorCount == uris.size) {
             throw NoStackTraceException("ImportFiles Error:\nAll input files occur error")
         }
-    }
-
-    /**
-     * 从文件分析书籍必要信息（书名 作者等）
-     */
-    private fun analyzeNameAuthor(fileName: String): Pair<String, String> {
-        val tempFileName = fileName.substringBeforeLast(".")
-        var name: String
-        var author: String
-        for (pattern in nameAuthorPatterns) {
-            pattern.find(tempFileName)?.let { m ->
-                name = m.groupValues[2]
-                val group1 = m.groupValues[1]
-                val group3 = m.groupValues[3]
-                author = BookHelp.formatBookAuthor(group1 + group3)
-                return Pair(name, author)
-            }
-        }
-        name = BookHelp.formatBookName(tempFileName)
-        author = BookHelp
-            .formatBookAuthor(tempFileName.replace(name, ""))
-            .takeIf { it.length != tempFileName.length } ?: ""
-        return Pair(name, author)
     }
 
     fun deleteBook(

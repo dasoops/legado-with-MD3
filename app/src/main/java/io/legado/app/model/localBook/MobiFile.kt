@@ -301,10 +301,6 @@ class MobiFile(
         } else {
             upBookCover()
             val metadata = mobiBook!!.metadata
-            book.name = metadata.title
-            if (book.name.isEmpty()) {
-                book.name = book.originName.replace("(?i)\\.(mobi|azw3)$".toRegex(), "")
-            }
             if (metadata.author.isNotEmpty()) {
                 book.author = metadata.author.first()
             }

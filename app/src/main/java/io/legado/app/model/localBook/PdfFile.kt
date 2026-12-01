@@ -9,6 +9,7 @@ import io.legado.app.constant.AppLog
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.book.getLocalUri
+import io.legado.app.help.book.localBookName
 import io.legado.app.utils.BitmapUtils
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.SystemUtils
@@ -219,8 +220,8 @@ class PdfFile(
             book.intro = "书籍导入异常"
         } else {
             upBookCover()
-            if (book.name.isEmpty()) {
-                book.name = book.originName.replace(".pdf", "")
+            if (book.name.isEmpty() && book.originName.isNotBlank()) {
+                book.name = localBookName(book.originName)
             }
         }
     }

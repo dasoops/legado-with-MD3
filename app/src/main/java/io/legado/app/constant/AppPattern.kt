@@ -29,7 +29,6 @@ object AppPattern {
     // 提取链接中的域名
     val domainRegex = Regex("^https?://([^:/]+)", RegexOption.IGNORE_CASE)
 
-    val nameRegex = Regex("\\s+作\\s*者.*|\\s+\\S+\\s+著")
     val authorRegex = Regex("^\\s*作\\s*者[:：\\s]+|\\s+著")
     val fileNameRegex = Regex("[\\\\/:*?\"<>|.]")
     val fileNameRegex2 = Regex("[\\\\/:*?\"<>|]")
