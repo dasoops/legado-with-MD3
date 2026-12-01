@@ -507,12 +507,25 @@ fun Book.isSameNameAuthor(other: Any?): Boolean {
     return false
 }
 
+/**
+ * 导出文件名中的 "书名 作者" 部分.
+ * 本地书名直接取自原文件名, 可能已包含 "作者：", 避免重复追加作者.
+ */
+private fun Book.getExportNameWithAuthor(): String {
+    val realAuthor = getRealAuthor()
+    return when {
+        realAuthor.isBlank() -> name
+        name.contains(realAuthor) -> name
+        else -> "$name 作者：$realAuthor"
+    }
+}
+
 fun Book.getExportFileName(
     suffix: String,
     template: String? = exportGateway.currentSettings.bookExportFileName,
 ): String {
     if (template.isNullOrBlank()) {
-        return "$name 作者：${getRealAuthor()}.$suffix"
+        return "${getExportNameWithAuthor()}.$suffix"
     }
 
     return try {
@@ -551,7 +564,7 @@ fun Book.getExportFileName(
         "$result.$suffix"
     } catch (e: Exception) {
         AppLog.put("导出书名规则错误,使用默认规则\n${e.localizedMessage}", e)
-        "$name 作者：${getRealAuthor()}.$suffix"
+        "${getExportNameWithAuthor()}.$suffix"
     }
 }
 
@@ -563,7 +576,7 @@ fun Book.getExportFileName(
     epubIndex: Int,
     jsStr: String? = exportGateway.currentSettings.episodeExportFileName,
 ): String {
-    val default = "$name 作者：${getRealAuthor()} [$epubIndex].$suffix"
+    val default = "${getExportNameWithAuthor()} [$epubIndex].$suffix"
     if (jsStr.isNullOrBlank()) {
         return default
     }
