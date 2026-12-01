@@ -9,7 +9,6 @@ import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.storage.Backup
 import io.legado.app.help.storage.BackupRestoreLock
 import io.legado.app.help.storage.Restore
-import io.legado.app.help.webdav.BookProgressFileName
 import io.legado.app.lib.webdav.Authorization
 import io.legado.app.lib.webdav.WebDav
 import io.legado.app.lib.webdav.WebDavException
@@ -18,9 +17,11 @@ import io.legado.app.utils.AlphanumComparator
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.NetworkUtils
+import io.legado.app.utils.UrlUtil
 import io.legado.app.utils.compress.ZipUtils
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.isJson
+import io.legado.app.utils.normalizeFileName
 import io.legado.app.utils.toastOnUi
 import java.io.File
 import kotlinx.coroutines.sync.Mutex
@@ -144,25 +145,22 @@ object AppWebDav {
 
     suspend fun getBookProgress(book: Book): BookProgress? {
         val auth = authorization ?: return null
-        val currentName = BookProgressFileName.currentName(book)
-        downloadBookProgress(auth, currentName)?.let { return it }
-        // 兼容升级前按 "书名_作者" 上传的进度文件
-        val legacyName = BookProgressFileName.legacyName(book)
-        if (legacyName == currentName) return null
-        return downloadBookProgress(auth, legacyName)
+        return runCatching {
+            val fileName = UrlUtil.replaceReservedChar(
+                "${book.name}_${book.author}".normalizeFileName(),
+            ) +
+                ".json"
+            val json = String(WebDav("${rootWebDavUrl}bookProgress/$fileName", auth).download())
+            if (json.isJson()) GSON.fromJsonObject<BookProgress>(json).getOrNull() else null
+        }.getOrNull()
     }
-
-    private suspend fun downloadBookProgress(
-        auth: Authorization,
-        fileName: String,
-    ): BookProgress? = runCatching {
-        val json = String(WebDav("${rootWebDavUrl}bookProgress/$fileName", auth).download())
-        if (json.isJson()) GSON.fromJsonObject<BookProgress>(json).getOrNull() else null
-    }.getOrNull()
 
     suspend fun uploadBookProgress(book: Book) {
         val auth = authorization ?: return
-        val fileName = BookProgressFileName.currentName(book)
+        val fileName = UrlUtil.replaceReservedChar(
+            "${book.name}_${book.author}".normalizeFileName(),
+        ) +
+            ".json"
         val json = GSON.toJson(BookProgress(book)).toByteArray()
         WebDav("${rootWebDavUrl}bookProgress/$fileName", auth).upload(json, "application/json")
     }
