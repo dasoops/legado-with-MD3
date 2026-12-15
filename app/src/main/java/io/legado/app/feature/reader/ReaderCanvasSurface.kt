@@ -106,7 +106,6 @@ import io.legado.app.feature.reader.core.model.ReaderPageTip
 import io.legado.app.feature.reader.core.model.ReaderPageWindow
 import io.legado.app.feature.reader.core.model.ReaderRect
 import io.legado.app.feature.reader.core.model.ReaderTextBackgroundImage
-import io.legado.app.feature.reader.core.model.ReaderTipAlignment
 import io.legado.app.feature.reader.core.model.ReaderTipRow
 import io.legado.app.feature.reader.core.model.ReaderTipRowLayout
 import io.legado.app.feature.reader.core.model.ReaderTipVisual
@@ -1508,6 +1507,7 @@ fun ReaderCanvasSurface(
                             translationX = transform.translationX
                             translationY = offsetY + transform.translationY
                             alpha = transform.alpha
+                            clip = true
                         },
                     textSelection,
                     selectionPreviewStyle,
@@ -2000,7 +2000,10 @@ private fun SimulationPageStack(
                 accentColor,
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { translationX = baseTranslation },
+                    .graphicsLayer {
+                        translationX = baseTranslation
+                        clip = true
+                    },
                 activeSelection,
                 selectionPreviewStyle,
                 cachedImage,
@@ -2749,43 +2752,49 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTipRow(
     paint: Paint,
     baseline: Float,
 ) {
-    row.tips.forEach { tip ->
+    if (row.tips.isEmpty()) return
+    val naturalWidths = row.tips.map { tip -> measureTipWidth(tip, paint, density) }
+    val maxWidths = ReaderTipRowLayout.fitWidths(
+        alignments = row.tips.map { it.alignment },
+        naturalWidthsPx = naturalWidths,
+        rowWidthPx = size.width,
+        paddingLeftPx = row.paddingLeftPx,
+        paddingRightPx = row.paddingRightPx,
+        gapPx = 8f * density,
+    )
+    row.tips.forEachIndexed { index, tip ->
+        val maxWidth = maxWidths[index]
+        if (maxWidth <= 0f) return@forEachIndexed
         if (tip.visual == ReaderTipVisual.TEXT) {
-            val x = when (tip.alignment) {
-                ReaderTipAlignment.START -> {
-                    paint.textAlign = Paint.Align.LEFT
-                    row.paddingLeftPx
-                }
-                ReaderTipAlignment.CENTER -> {
-                    paint.textAlign = Paint.Align.CENTER
-                    size.width / 2f
-                }
-                ReaderTipAlignment.END -> {
-                    paint.textAlign = Paint.Align.RIGHT
-                    size.width - row.paddingRightPx
-                }
-            }
-            canvas.drawText(tip.text, x, baseline, paint)
+            val displayText = ellipsizeTipText(tip.text, maxWidth, paint)
+            val textWidth = paint.measureText(displayText)
+            val left = ReaderTipRowLayout.tipLeft(
+                rowWidthPx = size.width,
+                paddingLeftPx = row.paddingLeftPx,
+                paddingRightPx = row.paddingRightPx,
+                alignment = tip.alignment,
+                widthPx = textWidth,
+            )
+            paint.textAlign = Paint.Align.LEFT
+            canvas.drawText(displayText, left, baseline, paint)
         } else {
-            drawVisualTip(canvas, row, tip, paint, baseline)
+            drawVisualTip(canvas, row, tip, paint, baseline, maxWidth)
         }
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVisualTip(
-    canvas: android.graphics.Canvas,
-    row: ReaderTipRow,
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.measureTipWidth(
     tip: ReaderPageTip,
     paint: Paint,
-    baseline: Float,
-) {
+    density: Float,
+): Float {
     val unit = density
     val gap = 4f * unit
     val batteryWidth = 28f * unit
+    val textWidth = paint.measureText(tip.text)
     val number = tip.batteryPercent.coerceIn(0, 100).toString()
     val numberWidth = paint.measureText(number)
-    val textWidth = paint.measureText(tip.text)
-    val visualWidth = when (tip.visual) {
+    return when (tip.visual) {
         ReaderTipVisual.BATTERY_OUTER -> batteryWidth + 2f * unit + numberWidth
         ReaderTipVisual.BATTERY_INNER -> (if (tip.text.isEmpty()) 0f else textWidth + gap) + batteryWidth
         ReaderTipVisual.BATTERY_ICON -> batteryWidth
@@ -2793,11 +2802,57 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVisualTip(
         ReaderTipVisual.ARROW -> 12f * unit + 8f * unit + textWidth
         ReaderTipVisual.TEXT -> textWidth
     }
-    val left = when (tip.alignment) {
-        ReaderTipAlignment.START -> row.paddingLeftPx
-        ReaderTipAlignment.CENTER -> (size.width - visualWidth) / 2f
-        ReaderTipAlignment.END -> size.width - row.paddingRightPx - visualWidth
+}
+
+private fun ellipsizeTipText(
+    text: String,
+    maxWidthPx: Float,
+    paint: Paint,
+): String = ReaderTipRowLayout.ellipsize(text, maxWidthPx) { candidate -> paint.measureText(candidate) }
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVisualTip(
+    canvas: android.graphics.Canvas,
+    row: ReaderTipRow,
+    tip: ReaderPageTip,
+    paint: Paint,
+    baseline: Float,
+    maxWidthPx: Float,
+) {
+    val unit = density
+    val gap = 4f * unit
+    val batteryWidth = 28f * unit
+    val number = tip.batteryPercent.coerceIn(0, 100).toString()
+    val numberWidth = paint.measureText(number)
+    val fixedTextWidth = when (tip.visual) {
+        ReaderTipVisual.BATTERY_INNER -> batteryWidth + gap
+        ReaderTipVisual.BATTERY_CLASSIC -> gap + numberWidth + 10f * unit
+        ReaderTipVisual.ARROW -> 20f * unit
+        ReaderTipVisual.BATTERY_OUTER,
+        ReaderTipVisual.BATTERY_ICON,
+        ReaderTipVisual.TEXT,
+        -> 0f
     }
+    val displayText = if (tip.text.isEmpty()) {
+        ""
+    } else {
+        ellipsizeTipText(tip.text, (maxWidthPx - fixedTextWidth).coerceAtLeast(0f), paint)
+    }
+    val textWidth = paint.measureText(displayText)
+    val visualWidth = when (tip.visual) {
+        ReaderTipVisual.BATTERY_OUTER -> batteryWidth + 2f * unit + numberWidth
+        ReaderTipVisual.BATTERY_INNER -> (if (displayText.isEmpty()) 0f else textWidth + gap) + batteryWidth
+        ReaderTipVisual.BATTERY_ICON -> batteryWidth
+        ReaderTipVisual.BATTERY_CLASSIC -> (if (displayText.isEmpty()) 0f else textWidth + gap) + numberWidth + 10f * unit
+        ReaderTipVisual.ARROW -> 12f * unit + 8f * unit + textWidth
+        ReaderTipVisual.TEXT -> textWidth
+    }
+    val left = ReaderTipRowLayout.tipLeft(
+        rowWidthPx = size.width,
+        paddingLeftPx = row.paddingLeftPx,
+        paddingRightPx = row.paddingRightPx,
+        alignment = tip.alignment,
+        widthPx = visualWidth,
+    )
     paint.textAlign = Paint.Align.LEFT
     when (tip.visual) {
         ReaderTipVisual.BATTERY_OUTER -> {
@@ -2805,10 +2860,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVisualTip(
             canvas.drawText(number, left + batteryWidth + 2f * unit, baseline, paint)
         }
         ReaderTipVisual.BATTERY_INNER -> {
-            val batteryLeft = if (tip.text.isEmpty()) {
+            val batteryLeft = if (displayText.isEmpty()) {
                 left
             } else {
-                canvas.drawText(tip.text, left, baseline, paint)
+                canvas.drawText(displayText, left, baseline, paint)
                 left + textWidth + gap
             }
             drawBatteryGlyph(canvas, batteryLeft, baseline, tip.batteryPercent, paint, drawNumberInside = true)
@@ -2816,10 +2871,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVisualTip(
         ReaderTipVisual.BATTERY_ICON ->
             drawBatteryGlyph(canvas, left, baseline, tip.batteryPercent, paint, drawNumberInside = false)
         ReaderTipVisual.BATTERY_CLASSIC -> {
-            val numberLeft = if (tip.text.isEmpty()) {
+            val numberLeft = if (displayText.isEmpty()) {
                 left + 4f * unit
             } else {
-                canvas.drawText(tip.text, left, baseline, paint)
+                canvas.drawText(displayText, left, baseline, paint)
                 left + textWidth + gap + 4f * unit
             }
             canvas.drawText(number, numberLeft, baseline, paint)
@@ -2854,7 +2909,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVisualTip(
                     strokeJoin = Paint.Join.MITER
                 },
             )
-            canvas.drawText(tip.text, left + 20f * unit, baseline, paint)
+            canvas.drawText(displayText, left + 20f * unit, baseline, paint)
         }
         ReaderTipVisual.TEXT -> Unit
     }
